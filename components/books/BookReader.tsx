@@ -144,6 +144,15 @@ export function BookReader({ bookId, mode }: BookReaderProps) {
   const pageForActive = pageState?.path === activePath ? pageState : undefined;
   const page = pageForActive?.status === "ready" ? pageForActive.page : undefined;
 
+  // The tab shows the book (and page) title; the private route has no server metadata to do it.
+  useEffect(() => {
+    if (!data) {
+      return;
+    }
+    const pageTitle = page && page.title !== data.book.title ? `${page.title} — ` : "";
+    document.title = `${pageTitle}${data.book.title} · Markdown Reader`;
+  }, [data, page]);
+
   const resolver = useMemo<LinkResolver | null>(() => {
     if (!data || !page) {
       return null;
