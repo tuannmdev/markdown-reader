@@ -1,4 +1,5 @@
 import type { MarkdownReaderApi } from "@/lib/api/MarkdownReaderApi";
+import type { BookPage } from "@/lib/api/types";
 import { flattenPages } from "@/lib/book/tree";
 import { markdownExcerpt, truncateText } from "@/lib/markdownExcerpt";
 
@@ -19,24 +20,27 @@ export async function loadBookPreview(
   path?: string,
 ): Promise<BookPreview | undefined> {
   try {
+    // Requests run side by side: link-preview crawlers give up after a few seconds, so the page (or
+    // the toc, to find the first page) is asked for alongside the book rather than after it.
+    const linkedPage: Promise<BookPage | undefined> = path
+      ? api.getPage(bookId, { path }).catch(() => undefined)
+      : Promise.resolve(undefined);
+    const firstPath: Promise<string | undefined> = path
+      ? Promise.resolve(undefined)
+      : Promise.all([api.getToc(bookId), api.getPaths(bookId)])
+          .then(([nodes, paths]) => flattenPages(nodes, new Map(paths.map((entry) => [entry.nodeId, entry.path])))[0]?.path)
+          .catch(() => undefined);
+
     const book = await api.getBook(bookId);
     const bookDescription = book.description.trim() ? truncateText(book.description) : undefined;
 
-    let pagePath = path;
-    if (!pagePath && !bookDescription) {
-      const [nodes, paths] = await Promise.all([api.getToc(bookId), api.getPaths(bookId)]);
-      pagePath = flattenPages(nodes, new Map(paths.map((entry) => [entry.nodeId, entry.path])))[0]?.path;
+    let page = await linkedPage;
+    if (!path && !bookDescription) {
+      const pagePath = await firstPath;
+      page = pagePath ? await api.getPage(bookId, { path: pagePath }).catch(() => undefined) : undefined;
     }
-
-    let excerpt: string | undefined;
-    let pageTitle: string | undefined;
-    if (pagePath) {
-      const page = await api.getPage(bookId, { path: pagePath }).catch(() => undefined);
-      if (page) {
-        excerpt = markdownExcerpt(page.content);
-        pageTitle = path && page.title !== book.title ? page.title : undefined;
-      }
-    }
+    const excerpt = page ? markdownExcerpt(page.content) : undefined;
+    const pageTitle = path && page && page.title !== book.title ? page.title : undefined;
 
     return {
       bookTitle: book.title,
